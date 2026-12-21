@@ -1,0 +1,60 @@
+# Εβδομαδιαίος έλεγχος του ΓΕΜΗ για νέες ανακοινώσεις της εταιρείας.
+# Αν βρεθεί κάτι νέο, ανοίγει πρόταση αλλαγής (pull request) για έγκριση.
+# Το site αλλάζει ΜΟΝΟ όταν ο ιδιοκτήτης πατήσει Merge.
+name: Συγχρονισμός με ΓΕΜΗ
+
+on:
+  schedule:
+    - cron: "23 5 * * 1"   # κάθε Δευτέρα 05:23 UTC (07:23 ώρα Ελλάδας το χειμώνα)
+  workflow_dispatch:       # χειροκίνητη εκτέλεση από την καρτέλα Actions
+  push:
+    branches: [main]
+    paths:
+      - "scripts/gemi_sync.py"
+      - ".github/workflows/gemi-sync.yml"
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: gemi-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Έλεγχος ΓΕΜΗ
+        id: sync
+        env:
+          GEMI_API_KEY: ${{ secrets.GEMI_API_KEY }}
+          GEMI_OUT_DIR: ${{ runner.temp }}
+        run: python3 scripts/gemi_sync.py
+
+      - name: Πρόταση αλλαγής για έγκριση
+        if: steps.sync.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OUT: ${{ runner.temp }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B gemi-sync
+          git add -A
+          git commit -m "$(cat "$OUT/pr_title.txt")"
+          git push --force origin gemi-sync
+          if [ -n "$(gh pr list --head gemi-sync --state open --json number --jq '.[0].number')" ]; then
+            gh pr edit gemi-sync --title "$(cat "$OUT/pr_title.txt")" --body-file "$OUT/pr_body.md"
+            echo "Ενημερώθηκε η υπάρχουσα πρόταση αλλαγής."
+          else
+            gh pr create --base main --head gemi-sync --title "$(cat "$OUT/pr_title.txt")" --body-file "$OUT/pr_body.md"
+          fi
+
+      - name: Ειδοποίηση για αρχεία που δεν κατέβηκαν
+        if: steps.sync.outputs.failed != '0' && steps.sync.outputs.failed != ''
+        run: |
+          echo "::error::${{ steps.sync.outputs.failed }} ανακοίνωση/-εις του ΓΕΜΗ δεν μπόρεσαν να κατέβουν. Θα ξαναδοκιμαστούν την επόμενη φορά."
+          exit 1
