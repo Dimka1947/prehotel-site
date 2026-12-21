@@ -185,11 +185,12 @@ def main():
     state = load_state()
     bootstrap = state is None
     if bootstrap:
-        state = {"arGemi": AR_GEMI, "baselineDate": BASELINE_DATE, "companyName": company.get("coNameEl"), "known": {}}
+        state = {"arGemi": AR_GEMI, "baselineDate": BASELINE_DATE, "companyName": None, "known": {}}
     known = state["known"]
 
-    name_now = company.get("coNameEl") or ""
-    name_changed = (not bootstrap) and name_now and name_now != state.get("companyName")
+    name_now = " ".join((company.get("coNameEl") or "").split())
+    name_prev = " ".join((state.get("companyName") or "").split())
+    name_changed = (not bootstrap) and bool(name_now) and name_now != name_prev
 
     added, failed, history_missing = [], [], []
     today = date.today().isoformat()
