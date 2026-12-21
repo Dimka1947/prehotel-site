@@ -45,9 +45,22 @@ def log(*a):
 
 
 # ---------------------------------------------------------------- API
+# Το ΓΕΜΗ επιτρέπει έως 8 αιτήματα το λεπτό: τουλάχιστον 8 δευτ. ανάμεσα σε κλήσεις.
+MIN_INTERVAL = float(os.environ.get("GEMI_MIN_INTERVAL", "8"))
+_last_call = [0.0]
+
+
+def _throttle():
+    wait = _last_call[0] + MIN_INTERVAL - time.monotonic()
+    if wait > 0:
+        time.sleep(wait)
+    _last_call[0] = time.monotonic()
+
+
 def http_get(url, headers=None, tries=4):
     last = None
     for attempt in range(1, tries + 1):
+        _throttle()
         req = urllib.request.Request(url, headers=headers or {})
         try:
             with urllib.request.urlopen(req, timeout=60) as r:
@@ -59,7 +72,7 @@ def http_get(url, headers=None, tries=4):
                     f"Το ΓΕΜΗ απέρριψε το κλειδί (HTTP {e.code}). Ελέγξτε το secret GEMI_API_KEY."
                 )
             if e.code in (429, 500, 502, 503, 504) and attempt < tries:
-                wait = int(e.headers.get("Retry-After") or 15 * attempt)
+                wait = int(e.headers.get("Retry-After") or (60 if e.code == 429 else 15 * attempt))
                 log(f"HTTP {e.code}, νέα προσπάθεια σε {wait}s")
                 time.sleep(min(wait, 120))
                 continue
